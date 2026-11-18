@@ -1,4 +1,4 @@
-import { plural } from "../../shared/text";
+import { num, plural } from "../../shared/text";
 import type {
     Alert,
     Deploy,
@@ -106,7 +106,7 @@ export async function gather(alert: Alert, sources: Sources, tracer: Tracer): Pr
             const summary = !series
                 ? `No series found for ${alert.metric}; assuming onset 10m before the alert`
                 : result.detected
-                  ? `Onset at T-${formatGap((firedAt - Date.parse(result.at as string)) / MINUTE)} (${result.method.replace("_", " ")}), ${result.baseline} → ${result.peak}`
+                  ? `Onset at T-${formatGap((firedAt - Date.parse(result.at as string)) / MINUTE)} (${result.method.replace("_", " ")}), ${num(result.baseline)} → ${num(result.peak)}`
                   : "No clear onset in the lookback; assuming 10m before the alert";
             return { result: { onset: result, alertSeriesFound: Boolean(series) }, summary };
         },
@@ -129,6 +129,7 @@ export async function gather(alert: Alert, sources: Sources, tracer: Tracer): Pr
         start: new Date(lookback.start).toISOString(),
         end: alert.firedAt,
         onset: new Date(onsetAt).toISOString(),
+        onsetDetected,
         lookbackLabel,
     };
     tracer.emitWindow(window);
@@ -159,7 +160,8 @@ export async function gather(alert: Alert, sources: Sources, tracer: Tracer): Pr
                     result: results,
                     summary: `${moved.length} of ${plural(results.length, "series", "series")} changed in the lookback`,
                     detail: moved.map(
-                        (r) => `${r.key}: ${r.onset.baseline} → ${r.onset.peak} ${r.unit}`,
+                        (r) =>
+                            `${r.key}: ${num(r.onset.baseline)} → ${num(r.onset.peak)} ${r.unit}`,
                     ),
                 };
             },
@@ -416,7 +418,7 @@ function metricEvidence(
             return {
                 id: metricEvidenceId(s.key),
                 kind: "metric" as const,
-                title: `${s.key} ${s.onset.changeRatio >= 1 ? "rose" : "fell"} ${s.onset.baseline} → ${s.onset.peak} ${s.unit}`,
+                title: `${s.key} ${s.onset.changeRatio >= 1 ? "rose" : "fell"} ${num(s.onset.baseline)} → ${num(s.onset.peak)} ${s.unit}`,
                 service: s.service,
                 at: s.onset.at as string,
                 score: round(own * (0.5 * alignment.value + 0.5 * magnitude.value)),
@@ -490,7 +492,7 @@ function assessDependencies(input: {
         dependencyEvidence.push({
             id: dependencyEvidenceId(alert.service, target),
             kind: "dependency",
-            title: `${target} calls degraded: ${strongest.label} ${strongest.onset.baseline} → ${strongest.onset.peak}`,
+            title: `${target} calls degraded: ${strongest.label} ${num(strongest.onset.baseline)} → ${num(strongest.onset.peak)}`,
             service: alert.service,
             at: new Date(first).toISOString(),
             score: round(score),

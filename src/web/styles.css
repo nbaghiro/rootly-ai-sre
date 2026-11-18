@@ -449,6 +449,7 @@ code,
 
 .card-head {
     display: flex;
+    flex-wrap: wrap;
     align-items: center;
     gap: 8px;
     min-height: 40px;
@@ -1071,6 +1072,7 @@ code,
 }
 
 .tab {
+    white-space: nowrap;
     height: 26px;
     padding: 0 9px;
     border: 0;

@@ -1,3 +1,4 @@
+import { num } from "../../shared/text";
 import type {
     Alert,
     DependencyEvidence,
@@ -120,7 +121,7 @@ function changeCandidate(
     const symptom = g.evidence.find((e) => e.id === g.alertMetricId);
     if (symptom?.kind === "metric" && symptom.onset.detected) {
         summaryParts.push(
-            `${alert.metric} ${symptom.onset.method === "trend_change" ? "started climbing" : "moved"} from ${symptom.onset.baseline} to ${symptom.onset.peak} after it.`,
+            `${alert.metric} ${symptom.onset.method === "trend_change" ? "started climbing" : "moved"} from ${num(symptom.onset.baseline)} to ${num(symptom.onset.peak)} after it.`,
         );
     }
     for (const dep of linkedDeps) {
@@ -272,8 +273,10 @@ function capacityCandidate(
         hypothesis: {
             title: `Traffic surge: ${alert.service} request rate up ${rps.onset.changeRatio}x`,
             kind: "capacity",
-            summary: `Requests rose from ${rps.onset.baseline} to ${rps.onset.peak} req/s at ${relative(rps.at, Date.parse(alert.firedAt))}${
-                cpu ? `, and CPU went from ${cpu.onset.baseline}% to ${cpu.onset.peak}%` : ""
+            summary: `Requests rose from ${num(rps.onset.baseline)} to ${num(rps.onset.peak)} req/s at ${relative(rps.at, Date.parse(alert.firedAt))}${
+                cpu
+                    ? `, and CPU went from ${num(cpu.onset.baseline)}% to ${num(cpu.onset.peak)}%`
+                    : ""
             }. The service is running out of headroom rather than failing on a change.`,
             reasoning: `The request-rate step lines up with the alert onset (${rps.factors[0]?.note.toLowerCase()}). No change scored above ${CANDIDATE_THRESHOLD}.`,
             evidenceIds: [

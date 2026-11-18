@@ -431,7 +431,7 @@ function IncidentView({
                         </span>
                     )}
                 </div>
-                {top ? (
+                {top && top.kind !== "unknown" ? (
                     <div className="summary-confidence">
                         <div className="value">{pct(top.confidence)}</div>
                         <div className="muted" style={{ fontSize: 12 }}>

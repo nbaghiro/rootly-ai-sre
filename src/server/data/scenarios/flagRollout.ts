@@ -221,6 +221,7 @@ export const flagRollout: ScenarioDef = (clock) => {
                 "metric:search-api.latency_p99",
                 "dep:search-api>embeddings-svc",
                 { service: "search-api", logContains: "semantic rerank exceeded budget" },
+                { service: "search-api", logContains: "upstream embeddings-svc timeout" },
             ],
             redHerrings: [
                 "deploy:d-5102",

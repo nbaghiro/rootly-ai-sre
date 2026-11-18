@@ -239,6 +239,7 @@ export const badDeploy: ScenarioDef = (clock) => {
                 "deploy:d-4821",
                 "metric:checkout-api.http_5xx_rate",
                 { service: "checkout-api", logContains: "Cannot read properties of undefined" },
+                { service: "checkout-api", logContains: "POST /v1/checkout/confirm <num>" },
             ],
             redHerrings: [
                 "pr:checkout-api#1480",

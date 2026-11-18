@@ -182,7 +182,13 @@ export interface Incident {
     modeReason: string;
     createdAt: string;
     completedAt?: string;
-    window?: { start: string; end: string; onset?: string; lookbackLabel: string };
+    window?: {
+        start: string;
+        end: string;
+        onset?: string;
+        onsetDetected: boolean;
+        lookbackLabel: string;
+    };
     steps: TraceStep[];
     evidence: Evidence[];
     findings?: Findings;

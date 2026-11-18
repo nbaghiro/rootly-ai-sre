@@ -102,7 +102,10 @@ export function MetricChart({
 
     const fullStart = incident.window ? Date.parse(incident.window.start) : 0;
     const end = Date.parse(incident.alert.firedAt);
-    const onset = incident.window?.onset ? Date.parse(incident.window.onset) : undefined;
+    const onset =
+        incident.window?.onset && incident.window.onsetDetected
+            ? Date.parse(incident.window.onset)
+            : undefined;
     const start = useMemo(() => {
         if (range === "full" || onset === undefined) return fullStart;
         let focus = onset - Math.max(3 * (end - onset), 40 * MINUTE);
