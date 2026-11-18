@@ -42,7 +42,7 @@ export function finalize(input: {
 
     const actions: SuggestedAction[] = [];
     draft.actions.forEach((action, i) => {
-        const hypothesisId = `h${action.hypothesisIndex}`;
+        const hypothesisId = `h${Math.round(action.hypothesisIndex)}`;
         const hypothesis = hypotheses.find((h) => h.id === hypothesisId);
         if (!hypothesis) {
             notes.push(

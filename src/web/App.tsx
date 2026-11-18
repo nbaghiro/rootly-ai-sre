@@ -80,7 +80,7 @@ export function App() {
         setTheme(next);
     }, [theme]);
 
-    const { incident } = useIncident(selected);
+    const { incident, missing } = useIncident(selected);
 
     useEffect(() => {
         const onKey = (event: KeyboardEvent) => {
@@ -223,7 +223,16 @@ export function App() {
                 ) : (
                     <div className="empty">
                         <div>
-                            <h2>{items.length ? "Loading…" : "No alerts yet"}</h2>
+                            <h2>
+                                {missing
+                                    ? "This incident is no longer available"
+                                    : items.length
+                                      ? "Loading…"
+                                      : "No alerts yet"}
+                            </h2>
+                            {missing ? (
+                                <p>Incidents live in memory and reset when the API restarts.</p>
+                            ) : null}
                             <p>
                                 Press <Kbd>C</Kbd> to fire a scenario alert, or send one to the
                                 webhook.

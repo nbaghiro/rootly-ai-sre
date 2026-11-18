@@ -47,7 +47,7 @@ export const DraftSchema = z.object({
         .describe("Ranked, most likely first. One to four hypotheses."),
     actions: z.array(
         z.object({
-            hypothesisIndex: z.number().int().describe("1-based index into hypotheses"),
+            hypothesisIndex: z.number().describe("1-based index into hypotheses"),
             kind: z.enum(ACTION_KINDS),
             targetEvidenceId: z
                 .string()

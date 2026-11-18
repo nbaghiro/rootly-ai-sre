@@ -5,10 +5,10 @@ import type { Incident, InvestigationEvent } from "../shared/types";
 /** Subscribes to an incident's event stream and folds events into local state. */
 export function useIncident(id: string | undefined): {
     incident: Incident | undefined;
-    connected: boolean;
+    missing: boolean;
 } {
     const [state, setState] = useState<{ id: string; incident?: Incident }>();
-    const [connected, setConnected] = useState(false);
+    const [closed, setClosed] = useState<string>();
 
     useEffect(() => {
         if (!id) return;
@@ -34,10 +34,14 @@ export function useIncident(id: string | undefined): {
             "status",
         ];
         for (const type of types) source.addEventListener(type, onEvent);
-        source.onopen = () => setConnected(true);
-        source.onerror = () => setConnected(false);
+        source.onerror = () => {
+            if (source.readyState === EventSource.CLOSED) setClosed(id);
+        };
         return () => source.close();
     }, [id]);
 
-    return { incident: state && state.id === id ? state.incident : undefined, connected };
+    return {
+        incident: state && state.id === id ? state.incident : undefined,
+        missing: closed === id && !(state && state.id === id),
+    };
 }

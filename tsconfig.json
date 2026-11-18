@@ -16,5 +16,5 @@
         "types": ["node", "vite/client"],
         "noEmit": true
     },
-    "include": ["src", "evals", "vite.config.ts", "eslint.config.js"]
+    "include": ["src", "evals", "vite.config.ts", "vitest.config.ts", "eslint.config.js"]
 }
