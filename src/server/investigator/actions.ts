@@ -17,8 +17,7 @@ export interface RenderContext {
 }
 
 export type RenderResult =
-    | { ok: true; command?: string; link?: string }
-    | { ok: false; reason: string };
+    { ok: true; command?: string; link?: string } | { ok: false; reason: string };
 
 /**
  * Renders the command for an action from templates and the evidence it targets. The model
@@ -62,7 +61,8 @@ export function renderCommand(
             const prs = ctx.evidence.filter(
                 (e): e is Extract<Evidence, { kind: "pull_request" }> =>
                     e.kind === "pull_request" &&
-                    (e.id === target?.id || (target?.kind === "deploy" && target.prIds.includes(e.id))),
+                    (e.id === target?.id ||
+                        (target?.kind === "deploy" && target.prIds.includes(e.id))),
             );
             const patch = prs.flatMap((p) => p.pr.files.map((f) => f.patch)).join("\n");
             const flag = ctx.flags.find((f) => patch.includes(f.key));
@@ -111,7 +111,10 @@ export function renderCommand(
     return { ok: true };
 }
 
-export function riskOf(kind: ActionKind, proposed: SuggestedAction["risk"]): SuggestedAction["risk"] {
+export function riskOf(
+    kind: ActionKind,
+    proposed: SuggestedAction["risk"],
+): SuggestedAction["risk"] {
     // Never let a reasoner downplay the risk of a production change.
     const floor: Partial<Record<ActionKind, SuggestedAction["risk"]>> = {
         revert_pr: "medium",

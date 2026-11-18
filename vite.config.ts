@@ -9,7 +9,7 @@ export default defineConfig({
     server: {
         port: 8140,
         strictPort: true,
-        proxy: { "/api": { target: `http://localhost:${apiPort}`, changeOrigin: false } },
+        proxy: { "/api/": { target: `http://localhost:${apiPort}`, changeOrigin: false } },
     },
     build: { outDir: "../../dist", emptyOutDir: true },
 });

@@ -64,7 +64,8 @@ export function overlapFactor(
         note = `Touches ${sameDir[0]}, next to files in error stack traces`;
     }
     if (matchedTokens.length > 0) {
-        const tokenValue = matchedTokens.length >= 3 ? 0.7 : matchedTokens.length === 2 ? 0.45 : 0.15;
+        const tokenValue =
+            matchedTokens.length >= 3 ? 0.7 : matchedTokens.length === 2 ? 0.45 : 0.15;
         if (tokenValue > value) {
             value = tokenValue;
             note = `Shares terms with new log patterns: ${matchedTokens.slice(0, 4).join(", ")}`;

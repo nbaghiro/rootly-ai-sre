@@ -94,11 +94,7 @@ export interface DependencyEvidence extends EvidenceBase {
 }
 
 export type Evidence =
-    | DeployEvidence
-    | PullRequestEvidence
-    | LogClusterEvidence
-    | MetricEvidence
-    | DependencyEvidence;
+    DeployEvidence | PullRequestEvidence | LogClusterEvidence | MetricEvidence | DependencyEvidence;
 
 export interface OnsetResult {
     detected: boolean;
@@ -267,6 +263,7 @@ export interface LogCluster {
     samples: LogLine[];
     frames: string[];
     histogram: number[];
+    window: { start: string; end: string; split: string };
 }
 
 export interface MetricPoint {

@@ -98,7 +98,8 @@ export function normalizeWebhook(body: unknown, scenarioHint?: string): Normaliz
         const labels = first.labels;
         const title = first.annotations?.summary ?? labels.alertname ?? "Alertmanager alert";
         const service = labels.service ?? labels.job ?? labels.app ?? "unknown";
-        const signal = (labels.signal as SignalKind) ?? inferSignal(`${title} ${labels.alertname ?? ""}`);
+        const signal =
+            (labels.signal as SignalKind) ?? inferSignal(`${title} ${labels.alertname ?? ""}`);
         return {
             scenarioId: pickScenario(scenarioHint ?? labels.scenario, service, signal),
             title,

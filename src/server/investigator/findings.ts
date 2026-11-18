@@ -45,7 +45,9 @@ export function finalize(input: {
         const hypothesisId = `h${action.hypothesisIndex}`;
         const hypothesis = hypotheses.find((h) => h.id === hypothesisId);
         if (!hypothesis) {
-            notes.push(`Dropped action "${action.title}": no hypothesis #${action.hypothesisIndex}`);
+            notes.push(
+                `Dropped action "${action.title}": no hypothesis #${action.hypothesisIndex}`,
+            );
             return;
         }
         if (hypothesis.verification.status === "unsupported") {
@@ -131,7 +133,8 @@ function resolveOwners(
         owners.set(resolved, {
             handle: resolved,
             team: team?.name ?? "",
-            reason: team && team.handle === handle ? `${reason} (on call for ${team.handle})` : reason,
+            reason:
+                team && team.handle === handle ? `${reason} (on call for ${team.handle})` : reason,
             onCall: onCallHandles.has(resolved),
         });
     };

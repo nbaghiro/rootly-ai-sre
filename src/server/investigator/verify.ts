@@ -36,9 +36,7 @@ export function verifyHypotheses(drafts: DraftHypothesis[], ctx: VerifyContext):
                 status = "weak";
                 confidence *= 0.6;
                 notes.push("Claims a change but cites no deploy or pull request");
-            } else if (
-                changes.every((e) => Date.parse(e.at) > ctx.onsetAt + 3 * 60_000)
-            ) {
+            } else if (changes.every((e) => Date.parse(e.at) > ctx.onsetAt + 3 * 60_000)) {
                 status = "weak";
                 confidence *= 0.5;
                 notes.push("Every cited change landed after the onset");

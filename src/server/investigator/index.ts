@@ -1,3 +1,4 @@
+import { plural } from "../../shared/text";
 import Anthropic from "@anthropic-ai/sdk";
 import type { Alert, InvestigationEvent } from "../../shared/types";
 import type { Sources } from "../sources";
@@ -37,26 +38,34 @@ export async function investigate(options: InvestigateOptions): Promise<Investig
     const finalizeDraft = (draft: Draft, source: "llm" | "heuristic", preliminary: boolean) =>
         finalize({ draft, alert, gathered, catalog: sources.catalog, source, preliminary });
 
-    const heuristic = finalizeDraft(heuristicDraft(alert, gathered), "heuristic", Boolean(options.llm));
+    const heuristic = finalizeDraft(
+        heuristicDraft(alert, gathered),
+        "heuristic",
+        Boolean(options.llm),
+    );
 
     if (!options.llm) {
-        await tracer.run(
-            "reason",
-            { tool: "heuristics.rank", input: "scored evidence" },
-            () => ({
-                result: null,
-                summary: `${heuristic.findings.hypotheses.length} hypotheses from scoring rules`,
-                detail: heuristic.findings.hypotheses.map(
-                    (h) => `${h.rank}. ${h.title} (${Math.round(h.confidence * 100)}%)`,
-                ),
-            }),
-        );
-        emit({ type: "findings", findings: heuristic.findings, timeToFirstHypothesisMs: Date.now() - started });
+        await tracer.run("reason", { tool: "heuristics.rank", input: "scored evidence" }, () => ({
+            result: null,
+            summary: `${plural(heuristic.findings.hypotheses.length, "hypothesis", "hypotheses")} from scoring rules`,
+            detail: heuristic.findings.hypotheses.map(
+                (h) => `${h.rank}. ${h.title} (${Math.round(h.confidence * 100)}%)`,
+            ),
+        }));
+        emit({
+            type: "findings",
+            findings: heuristic.findings,
+            timeToFirstHypothesisMs: Date.now() - started,
+        });
         await reportVerification(tracer, heuristic);
         return { final: heuristic, usedModel: false };
     }
 
-    emit({ type: "findings", findings: heuristic.findings, timeToFirstHypothesisMs: Date.now() - started });
+    emit({
+        type: "findings",
+        findings: heuristic.findings,
+        timeToFirstHypothesisMs: Date.now() - started,
+    });
 
     const config = options.llm;
     let modelResult: Finalized | undefined;
@@ -75,7 +84,7 @@ export async function investigate(options: InvestigateOptions): Promise<Investig
                 const result = finalizeDraft(draft, "llm", false);
                 return {
                     result,
-                    summary: `${result.findings.hypotheses.length} hypotheses, ${usage.inputTokens.toLocaleString("en-US")} in / ${usage.outputTokens.toLocaleString("en-US")} out tokens, $${usage.costUsd.toFixed(3)}`,
+                    summary: `${plural(result.findings.hypotheses.length, "hypothesis", "hypotheses")}, ${usage.inputTokens.toLocaleString("en-US")} in / ${usage.outputTokens.toLocaleString("en-US")} out tokens, $${usage.costUsd.toFixed(3)}`,
                     detail: result.findings.hypotheses.map(
                         (h) => `${h.rank}. ${h.title} (${Math.round(h.confidence * 100)}%)`,
                     ),
@@ -84,14 +93,26 @@ export async function investigate(options: InvestigateOptions): Promise<Investig
         );
     } catch (error) {
         const reason = describeModelError(error);
-        emit({ type: "mode", mode: "heuristic", reason: `Model call failed (${reason}). Showing the heuristic ranking.` });
+        emit({
+            type: "mode",
+            mode: "heuristic",
+            reason: `Model call failed (${reason}). Showing the heuristic ranking.`,
+        });
         const fallback = { ...heuristic, findings: { ...heuristic.findings, preliminary: false } };
-        emit({ type: "findings", findings: fallback.findings, timeToFirstHypothesisMs: Date.now() - started });
+        emit({
+            type: "findings",
+            findings: fallback.findings,
+            timeToFirstHypothesisMs: Date.now() - started,
+        });
         await reportVerification(tracer, fallback);
         return { final: fallback, preliminary: heuristic, usedModel: false };
     }
 
-    emit({ type: "findings", findings: modelResult.findings, timeToFirstHypothesisMs: Date.now() - started });
+    emit({
+        type: "findings",
+        findings: modelResult.findings,
+        timeToFirstHypothesisMs: Date.now() - started,
+    });
     await reportVerification(tracer, modelResult);
     return { final: modelResult, preliminary: heuristic, usedModel: true };
 }
@@ -103,13 +124,15 @@ async function reportVerification(tracer: Tracer, result: Finalized): Promise<vo
         const flagged = hypotheses.filter((h) => h.verification.status !== "verified").length;
         return {
             result: null,
-            summary: `${cited} citations checked; ${flagged} of ${hypotheses.length} hypotheses flagged`,
-            detail: result.notes.length ? result.notes : ["All citations resolve to gathered evidence"],
+            summary: `${plural(cited, "citation")} checked; ${flagged} of ${plural(hypotheses.length, "hypothesis", "hypotheses")} flagged`,
+            detail: result.notes.length
+                ? result.notes
+                : ["All citations resolve to gathered evidence"],
         };
     });
     await tracer.run("actions", { tool: "actions.render" }, () => ({
         result: null,
-        summary: `${actions.length} actions, ${actions.filter((a) => a.command).length} with commands`,
+        summary: `${plural(actions.length, "action")}, ${actions.filter((a) => a.command).length} with commands`,
         detail: actions.map((a) => `${a.hypothesisId}: ${a.title}`),
     }));
 }

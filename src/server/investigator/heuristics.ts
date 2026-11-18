@@ -130,9 +130,7 @@ function changeCandidate(
     }
     const reasoning = [
         `Scored ${deploy.score} on timing, code overlap and service.`,
-        clusters[0]
-            ? `The strongest new log pattern is "${clusters[0].title.slice(0, 100)}".`
-            : "",
+        clusters[0] ? `The strongest new log pattern is "${clusters[0].title.slice(0, 100)}".` : "",
         own.length > 1
             ? `The deploy also carried ${own
                   .slice(1)
@@ -227,7 +225,7 @@ function dependencyCandidate(
             kind: "dependency",
             summary: `Calls from ${alert.service} to ${dep.target} slowed and started failing at ${relative(dep.at, Date.parse(alert.firedAt))}. ${
                 strongestChange
-                    ? `The closest change, ${strongestChange.id}, scored only ${strongestChange.score}.`
+                    ? `The strongest change, ${strongestChange.service} ${strongestChange.deploy.version}, scored only ${strongestChange.score}.`
                     : "No deploys landed in the window."
             }`,
             reasoning: `${dep.factors.map((f) => f.note).join(". ")}.`,
@@ -253,7 +251,8 @@ function dependencyCandidate(
                 kind: "monitor",
                 targetEvidenceId: null,
                 title: "Hold off on rollbacks",
-                rationale: "No change lines up with the onset, so a rollback adds risk without helping.",
+                rationale:
+                    "No change lines up with the onset, so a rollback adds risk without helping.",
                 risk: "low",
             },
         ],

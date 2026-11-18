@@ -190,7 +190,8 @@ export const flagRollout: ScenarioDef = (clock) => {
                 to: 0,
                 perMinute: 5,
                 make: () => ({
-                    message: "upstream embeddings-svc timeout after 1500ms on POST /internal/rerank",
+                    message:
+                        "upstream embeddings-svc timeout after 1500ms on POST /internal/rerank",
                     stack: [
                         "at RerankClient.score (src/rerank/client.ts:64:11)",
                         "at rerankResults (src/rerank/index.ts:29:24)",
@@ -221,7 +222,12 @@ export const flagRollout: ScenarioDef = (clock) => {
                 "dep:search-api>embeddings-svc",
                 { service: "search-api", logContains: "semantic rerank exceeded budget" },
             ],
-            redHerrings: ["deploy:d-5102", "pr:search#771", "deploy:d-4830", "pr:checkout-api#1477"],
+            redHerrings: [
+                "deploy:d-5102",
+                "pr:search#771",
+                "deploy:d-4830",
+                "pr:checkout-api#1477",
+            ],
         },
     };
 };

@@ -51,7 +51,10 @@ export interface ClusterOptions {
  * Groups log lines by service, level and template, then compares each group's rate before
  * and after the split. New and spiking groups are what an engineer would look at first.
  */
-export function clusterLogs(lines: LogLine[], options: ClusterOptions): LogCluster[] {
+export function clusterLogs(lines: LogLine[], input: ClusterOptions): LogCluster[] {
+    // Onsets are detected at metric resolution, so lines a few minutes earlier usually
+    // belong to the incident. Counting them as "before" would hide new patterns.
+    const options = { ...input, split: Math.max(input.start, input.split - 3 * 60_000) };
     const buckets = options.buckets ?? 36;
     const span = Math.max(options.end - options.start, 1);
     const beforeMinutes = Math.max((options.split - options.start) / 60_000, 1);
@@ -91,9 +94,17 @@ export function clusterLogs(lines: LogLine[], options: ClusterOptions): LogClust
             lastSeen: group.at(-1)?.ts ?? "",
             isNew: before === 0 && after >= 3,
             spikeRatio: Math.round(((afterRate + floor) / (beforeRate + floor)) * 10) / 10,
-            samples: [...group.slice(-3).reverse(), ...(group.length > 3 ? [group[0] as LogLine] : [])],
+            samples: [
+                ...group.slice(-3).reverse(),
+                ...(group.length > 3 ? [group[0] as LogLine] : []),
+            ],
             frames,
             histogram,
+            window: {
+                start: new Date(options.start).toISOString(),
+                end: new Date(options.end).toISOString(),
+                split: new Date(options.split).toISOString(),
+            },
         });
     }
     return clusters.sort((a, b) => interest(b) - interest(a));
@@ -104,7 +115,9 @@ const LEVEL_WEIGHT: Record<LogLine["level"], number> = { error: 3, warn: 2, info
 export function interest(cluster: LogCluster): number {
     const change = cluster.isNew ? 6 : Math.log2(Math.max(cluster.spikeRatio, 1));
     const traced = cluster.frames.length > 0 ? 1 : 0;
-    return LEVEL_WEIGHT[cluster.level] * (1 + change + traced) + Math.log10(cluster.total + 1) * 0.1;
+    return (
+        LEVEL_WEIGHT[cluster.level] * (1 + change + traced) + Math.log10(cluster.total + 1) * 0.1
+    );
 }
 
 /** A cluster worth surfacing: warnings or errors that are new or at least 3x more frequent. */

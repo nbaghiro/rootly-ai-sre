@@ -51,7 +51,10 @@ export function renderEvidence(e: Evidence, firedAt: number): string {
             return `${head}\n  ${e.deploy.kind} deploy ${e.deploy.version} of ${e.deploy.service} from ${e.deploy.repo}, finished ${when}, sha ${e.deploy.sha.slice(0, 7)}, by ${e.deploy.triggeredBy}. Contains: ${e.prIds.join(", ") || "no PRs"}`;
         case "pull_request": {
             const files = e.pr.files
-                .map((f) => `  --- ${f.path} (+${f.additions} -${f.deletions})\n${truncatePatch(f.patch, 40)}`)
+                .map(
+                    (f) =>
+                        `  --- ${f.path} (+${f.additions} -${f.deletions})\n${truncatePatch(f.patch, 40)}`,
+                )
                 .join("\n");
             return `${head}\n  ${e.pr.repo}#${e.pr.number} "${e.pr.title}" by ${e.pr.author}, merged ${relativeTime(e.pr.mergedAt, firedAt)}\n  Description: ${e.pr.body}\n${files}`;
         }
@@ -67,7 +70,13 @@ export function renderEvidence(e: Evidence, firedAt: number): string {
 
 export function buildUserPrompt(alert: Alert, g: Gathered): string {
     const firedAt = Date.parse(alert.firedAt);
-    const order: Evidence["kind"][] = ["metric", "dependency", "deploy", "pull_request", "log_cluster"];
+    const order: Evidence["kind"][] = [
+        "metric",
+        "dependency",
+        "deploy",
+        "pull_request",
+        "log_cluster",
+    ];
     const sections = order.map((kind) => {
         const items = g.evidence.filter((e) => e.kind === kind);
         if (items.length === 0) return "";

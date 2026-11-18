@@ -1,3 +1,4 @@
+import { plural } from "../../shared/text";
 import type {
     Alert,
     Deploy,
@@ -156,7 +157,7 @@ export async function gather(alert: Alert, sources: Sources, tracer: Tracer): Pr
                 const moved = results.filter((r) => r.onset.detected);
                 return {
                     result: results,
-                    summary: `${moved.length} of ${results.length} series changed in the lookback`,
+                    summary: `${moved.length} of ${plural(results.length, "series", "series")} changed in the lookback`,
                     detail: moved.map(
                         (r) => `${r.key}: ${r.onset.baseline} → ${r.onset.peak} ${r.unit}`,
                     ),
@@ -180,7 +181,7 @@ export async function gather(alert: Alert, sources: Sources, tracer: Tracer): Pr
                 const prCount = withPrs.reduce((n, d) => n + d.prs.length, 0);
                 return {
                     result: withPrs,
-                    summary: `${list.length} deploys and ${prCount} PRs in the window`,
+                    summary: `${plural(list.length, "deploy")} and ${plural(prCount, "PR")} in the window`,
                     detail: withPrs.map(
                         ({ deploy, prs }) =>
                             `${deploy.id} ${deploy.service} ${deploy.version} (${deploy.kind}) ${prs.map((p) => `#${p.number}`).join(" ")}`,
@@ -203,7 +204,7 @@ export async function gather(alert: Alert, sources: Sources, tracer: Tracer): Pr
                 const notable = result.filter(isNotable);
                 return {
                     result,
-                    summary: `${lines.length.toLocaleString("en-US")} lines in ${result.length} patterns; ${notable.length} new or spiking`,
+                    summary: `${plural(lines.length, "line")} in ${plural(result.length, "pattern")}; ${notable.length} new or spiking`,
                     detail: notable
                         .slice(0, 5)
                         .map(
@@ -254,9 +255,10 @@ export async function gather(alert: Alert, sources: Sources, tracer: Tracer): Pr
             const fresh = found.filter((pr) => !known.has(prEvidenceId(pr)));
             return {
                 result: fresh,
-                summary: `${implicatedFiles.length} files in stack traces; ${found.length} recent PRs touched them`,
+                summary: `${plural(implicatedFiles.length, "file")} in stack traces; ${found.length ? `${plural(found.length, "recent PR")} touched them` : "no recent PRs touched them"}`,
                 detail: found.map(
-                    (pr) => `#${pr.number} ${pr.title}${known.has(prEvidenceId(pr)) ? " (in a deploy above)" : ""}`,
+                    (pr) =>
+                        `#${pr.number} ${pr.title}${known.has(prEvidenceId(pr)) ? " (in a deploy above)" : ""}`,
                 ),
             };
         },
@@ -278,12 +280,11 @@ export async function gather(alert: Alert, sources: Sources, tracer: Tracer): Pr
             return {
                 result,
                 summary: dependsOn.length
-                    ? `${result.anomalous.size} of ${dependsOn.length} dependencies degraded with the onset`
+                    ? `${result.anomalous.size} of ${plural(dependsOn.length, "dependency", "dependencies")} degraded with the onset`
                     : "Service has no declared dependencies",
                 detail: [
                     ...result.dependencyEvidence.map(
-                        (d) =>
-                            `${d.target}: degraded${loadNote(result.loadInduced, d.target)}`,
+                        (d) => `${d.target}: degraded${loadNote(result.loadInduced, d.target)}`,
                     ),
                     ...result.healthy.map((d) => `${d}: healthy`),
                 ],
@@ -305,41 +306,59 @@ export async function gather(alert: Alert, sources: Sources, tracer: Tracer): Pr
         items.push(...metricEvidence(scans, alert, onsetAt, tauMin));
         items.push(...dependencyEvidence);
         for (const { deploy, prs } of deploys) {
-            const scored = scoreDeploy(deploy, prs, onsetAt, onsetDetected, tauMin, serviceContext, implicated, serviceNameTokens);
+            const scored = scoreDeploy(
+                deploy,
+                prs,
+                onsetAt,
+                onsetDetected,
+                tauMin,
+                serviceContext,
+                implicated,
+                serviceNameTokens,
+            );
             items.push(scored.deploy, ...scored.prs);
         }
         for (const pr of extraPrs) {
-            items.push(scoreLoosePr(pr, alert.service, onsetAt, onsetDetected, tauMin, serviceContext, implicated, serviceNameTokens));
+            items.push(
+                scoreLoosePr(
+                    pr,
+                    alert.service,
+                    onsetAt,
+                    onsetDetected,
+                    tauMin,
+                    serviceContext,
+                    implicated,
+                    serviceNameTokens,
+                ),
+            );
         }
         items.push(...clusterEvidence(clusters));
         items.sort((a, b) => b.score - a.score);
         const changes = items.filter((e) => e.kind === "deploy") as DeployEvidence[];
         return {
             result: items,
-            summary: `${items.length} evidence items; top change ${changes[0] ? `${changes[0].id} (${changes[0].score})` : "none"}`,
+            summary: `${plural(items.length, "evidence item")}; top change ${changes[0] ? `${changes[0].id} (${changes[0].score})` : "none"}`,
             detail: items.slice(0, 8).map((e) => `${e.score.toFixed(2)} ${e.id} ${e.title}`),
         };
     });
 
-    const codeowners = await tracer.run(
-        "owners",
-        { tool: "github.get_codeowners" },
-        async () => {
-            const repos = new Set<string>(
-                [service?.repo, ...deploys.map((d) => d.deploy.repo)].filter(
-                    (r): r is string => Boolean(r),
-                ),
-            );
-            const entries = await Promise.all(
-                [...repos].map(async (repo) => [repo, await sources.github.getCodeowners(repo)] as const),
-            );
-            return {
-                result: new Map(entries),
-                summary: `Loaded CODEOWNERS for ${repos.size} repos`,
-                detail: [...repos],
-            };
-        },
-    );
+    const codeowners = await tracer.run("owners", { tool: "github.get_codeowners" }, async () => {
+        const repos = new Set<string>(
+            [service?.repo, ...deploys.map((d) => d.deploy.repo)].filter((r): r is string =>
+                Boolean(r),
+            ),
+        );
+        const entries = await Promise.all(
+            [...repos].map(
+                async (repo) => [repo, await sources.github.getCodeowners(repo)] as const,
+            ),
+        );
+        return {
+            result: new Map(entries),
+            summary: `Loaded CODEOWNERS for ${plural(repos.size, "repo")}`,
+            detail: [...repos],
+        };
+    });
 
     return {
         window,
@@ -572,7 +591,9 @@ function clusterEvidence(clusters: LogCluster[]): LogClusterEvidence[] {
     const notable = clusters.filter(isNotable);
     const rest = clusters.filter((c) => !isNotable(c) && c.level !== "info").slice(0, 3);
     return [...notable.slice(0, 8), ...rest].map((cluster) => {
-        const novelty = cluster.isNew ? 1 : Math.min(1, Math.log2(Math.max(cluster.spikeRatio, 1)) / 4);
+        const novelty = cluster.isNew
+            ? 1
+            : Math.min(1, Math.log2(Math.max(cluster.spikeRatio, 1)) / 4);
         const levelWeight = cluster.level === "error" ? 1 : cluster.level === "warn" ? 0.7 : 0.3;
         const factors: ScoreFactor[] = [
             {

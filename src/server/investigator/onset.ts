@@ -83,9 +83,7 @@ function detectLevelShift(points: MetricPoint[]): OnsetResult {
     let index = split.index;
     while (index > 1) {
         const prev = values[index - 1] as number;
-        const deviates = up
-            ? prev > before.mean + 3 * std
-            : prev < before.mean - 3 * std;
+        const deviates = up ? prev > before.mean + 3 * std : prev < before.mean - 3 * std;
         if (!deviates) break;
         index--;
     }

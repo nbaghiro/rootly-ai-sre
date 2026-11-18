@@ -178,7 +178,12 @@ export const trafficSurge: ScenarioDef = (clock) => {
                 { service: "checkout-api", logContains: "HorizontalPodAutoscaler" },
                 { service: "checkout-api", logContains: "event loop lag" },
             ],
-            redHerrings: ["deploy:d-cfg-309", "pr:flags#309", "deploy:d-4801", "pr:checkout-api#1476"],
+            redHerrings: [
+                "deploy:d-cfg-309",
+                "pr:flags#309",
+                "deploy:d-4801",
+                "pr:checkout-api#1476",
+            ],
         },
     };
 };
