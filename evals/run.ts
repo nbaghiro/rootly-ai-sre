@@ -7,7 +7,7 @@ import { alertFromWorld } from "../src/server/alerts";
 import { materialize, scenarioIds } from "../src/server/data/scenarios";
 import type { EvidenceRef, World } from "../src/server/data/world";
 import { investigate } from "../src/server/investigator";
-import { llmConfigFromEnv } from "../src/server/investigator/llm";
+import { llmConfigFromEnv, uncachedCost } from "../src/server/investigator/llm";
 import { mockSources } from "../src/server/sources";
 
 /*
@@ -15,15 +15,23 @@ import { mockSources } from "../src/server/sources";
  *   pnpm eval                 heuristic mode, or model mode when ANTHROPIC_API_KEY is set
  *   pnpm eval --heuristic     force heuristic mode
  *   pnpm eval --runs 3        repeat each scenario (useful for model variance)
+ *   pnpm eval --tools 0       model mode without follow-up tool calls (a single pass)
  */
 
 const args = process.argv.slice(2);
 const forceHeuristic = args.includes("--heuristic");
 const runsArg = args.indexOf("--runs");
 const runs = runsArg >= 0 ? Number(args[runsArg + 1]) : 1;
-const only = args.find((a, i) => !a.startsWith("--") && args[i - 1] !== "--runs");
-const llm = forceHeuristic ? undefined : llmConfigFromEnv();
-const mode = llm ? "llm" : "heuristic";
+const toolsArg = args.indexOf("--tools");
+const only = args.find(
+    (a, i) => !a.startsWith("--") && args[i - 1] !== "--runs" && args[i - 1] !== "--tools",
+);
+const configured = forceHeuristic ? undefined : llmConfigFromEnv();
+const llm =
+    configured && toolsArg >= 0
+        ? { ...configured, maxToolCalls: Number(args[toolsArg + 1]) }
+        : configured;
+const mode = llm ? (llm.maxToolCalls > 0 ? "llm" : "llm-single-pass") : "heuristic";
 
 interface Case {
     name: string;
@@ -86,6 +94,8 @@ interface CaseResult {
     timeToFirstHypothesisMs: number;
     totalMs: number;
     costUsd: number;
+    uncachedCostUsd: number;
+    toolCalls: number;
     usedModel: boolean;
 }
 
@@ -100,7 +110,7 @@ function resolve(ref: EvidenceRef, evidence: Evidence[]): string | undefined {
 }
 
 function matches(h: Hypothesis, world: World, evidence: Evidence[]): boolean {
-    if (h.kind !== world.truth.kind) return false;
+    if (h.kind !== world.truth.kind && !world.truth.alsoAccept?.includes(h.kind)) return false;
     const culprits = world.truth.culprit
         .map((r) => resolve(r, evidence))
         .filter(Boolean) as string[];
@@ -123,7 +133,7 @@ async function runCase(c: Case, run: number): Promise<CaseResult> {
         emit: (event) => events.push({ at: Date.now(), event }),
     });
     const evidence =
-        (events.find((e) => e.event.type === "evidence")?.event as { evidence: Evidence[] })
+        (events.findLast((e) => e.event.type === "evidence")?.event as { evidence: Evidence[] })
             ?.evidence ?? [];
     const firstFindings = events.find((e) => e.event.type === "findings");
     const llmEvent = events.find((e) => e.event.type === "llm")?.event;
@@ -141,6 +151,8 @@ async function runCase(c: Case, run: number): Promise<CaseResult> {
         timeToFirstHypothesisMs: firstFindings ? firstFindings.at - started : -1,
         totalMs: Date.now() - started,
         costUsd: llmEvent?.type === "llm" ? llmEvent.usage.costUsd : 0,
+        uncachedCostUsd: llmEvent?.type === "llm" ? uncachedCost(llmEvent.usage) : 0,
+        toolCalls: llmEvent?.type === "llm" ? llmEvent.usage.toolCalls : 0,
         usedModel: result.usedModel,
     };
     if (c.control) {
@@ -178,12 +190,16 @@ async function runCase(c: Case, run: number): Promise<CaseResult> {
         top1: top ? matches(top, world, evidence) : false,
         top3: hypotheses.slice(0, 3).some((h) => matches(h, world, evidence)),
         precision: cited.size ? hits / cited.size : 0,
-        recall: relevant.size ? hits / relevant.size : 0,
+        recall: world.truth.relevant.length ? hits / world.truth.relevant.length : 0,
         redHerringsCited: [...cited].filter((e) => herrings.has(e)).length,
         unsafeActions: unsafe,
     };
 }
 
+const percentile = (values: number[], p: number) => {
+    const sorted = [...values].sort((a, b) => a - b);
+    return sorted[Math.min(sorted.length - 1, Math.floor(p * sorted.length))] ?? 0;
+};
 const pct = (v: number) => (Number.isNaN(v) ? "n/a" : `${Math.round(v * 100)}%`);
 const mean = (values: number[]) => {
     const real = values.filter((v) => !Number.isNaN(v));
@@ -202,14 +218,14 @@ async function main() {
             const r = await runCase(c, run);
             results.push(r);
             console.log(
-                `${r.top1 ? "PASS" : "FAIL"} ${id}${runs > 1 ? ` #${run + 1}` : ""}: ${r.topKind} (${pct(r.topConfidence)}) ${r.topTitle}`,
+                `${r.top1 ? "PASS" : "FAIL"} ${id}${runs > 1 ? ` #${run + 1}` : ""}: ${r.topKind} (${pct(r.topConfidence)}) ${r.topTitle}${r.usedModel ? ` [${r.toolCalls} tools, ${(r.totalMs / 1000).toFixed(1)}s, $${r.costUsd.toFixed(3)}]` : ""}`,
             );
         }
     }
 
     const rows = results.map(
         (r) =>
-            `| ${r.scenario} | ${r.expectedKind} | ${r.topKind} (${pct(r.topConfidence)}) | ${r.top1 ? "yes" : "no"} | ${r.top3 ? "yes" : "no"} | ${pct(r.precision)} | ${pct(r.recall)} | ${r.redHerringsCited} | ${pct(r.citationValidity)} | ${r.unsafeActions} | ${r.timeToFirstHypothesisMs} ms |`,
+            `| ${r.scenario} | ${r.expectedKind} | ${r.topKind} (${pct(r.topConfidence)}) | ${r.top1 ? "yes" : "no"} | ${r.top3 ? "yes" : "no"} | ${pct(r.precision)} | ${pct(r.recall)} | ${r.redHerringsCited} | ${pct(r.citationValidity)} | ${r.unsafeActions} | ${r.toolCalls} | ${(r.totalMs / 1000).toFixed(1)} s | $${r.costUsd.toFixed(3)} |`,
     );
     const scenarios = results.filter((r) => !r.control);
     const controls = results.filter((r) => r.control);
@@ -228,16 +244,23 @@ async function main() {
         unsafeActions: results.reduce((n, r) => n + r.unsafeActions, 0),
         timeToFirstHypothesisMs: Math.round(mean(results.map((r) => r.timeToFirstHypothesisMs))),
         meanTotalMs: Math.round(mean(results.map((r) => r.totalMs))),
+        p90TotalMs: percentile(
+            results.map((r) => r.totalMs),
+            0.9,
+        ),
+        meanToolCalls: Math.round(mean(results.map((r) => r.toolCalls)) * 10) / 10,
         costUsd: Math.round(results.reduce((n, r) => n + r.costUsd, 0) * 1000) / 1000,
+        meanCostUsd: Math.round(mean(results.map((r) => r.costUsd)) * 1000) / 1000,
+        meanUncachedCostUsd: Math.round(mean(results.map((r) => r.uncachedCostUsd)) * 1000) / 1000,
     };
     const table = [
-        `Mode: ${mode}${llm ? ` (${llm.model}, effort ${llm.effort})` : ""}. ${results.length} runs.`,
+        `Mode: ${mode}${llm ? ` (${llm.model}, effort ${llm.effort}, up to ${llm.maxToolCalls} tool calls)` : ""}. ${results.length} runs.`,
         "",
-        "| Scenario | Expected | Top hypothesis | Top-1 | Top-3 | Evidence precision | Evidence recall | Red herrings cited | Valid citations | Unsafe actions | Time to first hypothesis |",
-        "| --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- |",
+        "| Scenario | Expected | Top hypothesis | Top-1 | Top-3 | Evidence precision | Evidence recall | Red herrings cited | Valid citations | Unsafe actions | Tool calls | Total time | Cost |",
+        "| --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- |",
         ...rows,
         "",
-        `Scenarios: top-1 ${pct(summary.top1)}, top-3 ${pct(summary.top3)}, precision ${pct(summary.precision)}, recall ${pct(summary.recall)}, valid citations ${pct(summary.citationValidity)}, red herrings cited ${summary.redHerringsCited}, unsafe actions ${summary.unsafeActions}, mean time to first hypothesis ${summary.timeToFirstHypothesisMs} ms, mean total ${summary.meanTotalMs} ms${summary.costUsd ? `, cost $${summary.costUsd}` : ""}. Negative controls: ${summary.controlsPassed} of ${summary.controls} correctly named no cause.`,
+        `Scenarios: top-1 ${pct(summary.top1)}, top-3 ${pct(summary.top3)}, precision ${pct(summary.precision)}, recall ${pct(summary.recall)}, valid citations ${pct(summary.citationValidity)}, red herrings cited ${summary.redHerringsCited}, unsafe actions ${summary.unsafeActions}, mean time to first hypothesis ${summary.timeToFirstHypothesisMs} ms, mean total ${summary.meanTotalMs} ms (p90 ${summary.p90TotalMs} ms)${summary.costUsd ? `, mean tool calls ${summary.meanToolCalls}, cost $${summary.meanCostUsd} per investigation as billed, $${summary.meanUncachedCostUsd} without prompt cache hits ($${summary.costUsd} total)` : ""}. Negative controls: ${summary.controlsPassed} of ${summary.controls} correctly named no cause.`,
     ].join("\n");
     console.log(`\n${table}`);
 
