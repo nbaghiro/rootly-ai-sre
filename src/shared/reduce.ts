@@ -7,12 +7,23 @@ export function applyEvent(incident: Incident, event: InvestigationEvent): Incid
             return event.incident;
         case "step": {
             const exists = incident.steps.some((s) => s.id === event.step.id);
-            return {
-                ...incident,
-                steps: exists
-                    ? incident.steps.map((s) => (s.id === event.step.id ? event.step : s))
-                    : [...incident.steps, event.step],
-            };
+            if (exists) {
+                return {
+                    ...incident,
+                    steps: incident.steps.map((s) => (s.id === event.step.id ? event.step : s)),
+                };
+            }
+            // Tool calls happen during reasoning, so they go before verification, in call
+            // order even when parallel calls report out of order.
+            const index = (id: string) => Number(id.replace("tool-", ""));
+            const at = incident.steps.findIndex(
+                (s) =>
+                    s.id === "verify" ||
+                    (s.id.startsWith("tool-") && index(s.id) > index(event.step.id)),
+            );
+            const steps = [...incident.steps];
+            steps.splice(at < 0 ? steps.length : at, 0, event.step);
+            return { ...incident, steps };
         }
         case "window":
             return { ...incident, window: event.window };

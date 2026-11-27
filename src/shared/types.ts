@@ -20,7 +20,7 @@ export type IncidentStatus = "investigating" | "ready" | "inconclusive" | "faile
 
 export type InvestigationMode = "llm" | "heuristic";
 
-export type StepId =
+export type CoreStepId =
     | "normalize"
     | "window"
     | "metrics"
@@ -28,11 +28,17 @@ export type StepId =
     | "logs"
     | "code"
     | "dependencies"
+    | "history"
     | "owners"
     | "score"
     | "reason"
     | "verify"
     | "actions";
+
+/** Steps for evidence the model asked for during reasoning, numbered in call order. */
+export type ToolStepId = `tool-${number}`;
+
+export type StepId = CoreStepId | ToolStepId;
 
 export interface TraceStep {
     id: StepId;
@@ -62,6 +68,8 @@ interface EvidenceBase {
     at: string;
     score: number;
     factors: ScoreFactor[];
+    /** Set when the model requested this item through a tool call, e.g. "fetch_logs". */
+    fetchedBy?: string;
 }
 
 export interface DeployEvidence extends EvidenceBase {
@@ -157,9 +165,25 @@ export interface LlmUsage {
     inputTokens: number;
     outputTokens: number;
     cacheReadTokens: number;
+    cacheWriteTokens: number;
     costUsd: number;
     durationMs: number;
     stopReason: string | null;
+    /** Model requests in the investigation: one per tool round plus the final answer. */
+    turns: number;
+    toolCalls: number;
+}
+
+export interface PastIncident {
+    id: string;
+    title: string;
+    service: string;
+    signal: SignalKind;
+    occurredAt: string;
+    rootCause: string;
+    resolution: string;
+    /** Why it matched this alert, e.g. "same service and signal". */
+    match: string;
 }
 
 export interface Findings {
@@ -171,7 +195,9 @@ export interface Findings {
     actions: SuggestedAction[];
     owners: Owner[];
     ruledOut: { evidenceId?: string; label: string; reason: string }[];
-    reasoningSummary?: string;
+    similarIncidents: PastIncident[];
+    /** Set when no source has data for the alerting service, so nothing could be checked. */
+    noTelemetry?: string;
 }
 
 export interface Incident {

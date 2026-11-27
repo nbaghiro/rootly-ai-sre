@@ -7,6 +7,7 @@ import type {
     Severity,
     SignalKind,
 } from "../../shared/types";
+import type { PastIncidentRecord } from "./org";
 
 export interface MetricDef {
     key: string;
@@ -48,6 +49,8 @@ export type EvidenceRef = string | { service: string; logContains: string };
 
 export interface GroundTruth {
     kind: RootCauseKind;
+    /** Other kinds a reasonable engineer could file the same culprit under. */
+    alsoAccept?: RootCauseKind[];
     summary: string;
     /** A correct top hypothesis must cite at least one of these. */
     culprit: EvidenceRef[];
@@ -77,6 +80,7 @@ export interface World {
     teams: Team[];
     codeowners: Record<string, CodeownersRule[]>;
     flags: FeatureFlag[];
+    pastIncidents: PastIncidentRecord[];
     pullRequests: PullRequest[];
     deploys: Deploy[];
     metrics: MetricSeries[];

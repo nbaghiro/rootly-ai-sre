@@ -1,7 +1,7 @@
 import { randomUUID } from "node:crypto";
 import { z } from "zod";
 import type { Alert, Severity, SignalKind } from "../shared/types";
-import { listScenarios, worldServices } from "./data/scenarios";
+import { listScenarios, NO_DATA_WORLD, worldServices } from "./data/scenarios";
 import type { World } from "./data/world";
 
 export function alertFromWorld(world: World, source: Alert["source"] = "console"): Alert {
@@ -133,12 +133,16 @@ export function normalizeWebhook(body: unknown, scenarioHint?: string): Normaliz
     throw new Error("Unrecognised payload: send an Alertmanager webhook or {title, service, ...}");
 }
 
-/** Chooses the scenario whose alert best matches, so ad-hoc webhooks still have data. */
+/**
+ * Chooses the scenario whose data covers the alerting service. A service no scenario knows
+ * gets the empty world, so the investigation reports missing telemetry instead of reading
+ * another service's data.
+ */
 function pickScenario(hint: string | undefined, service: string, signal: SignalKind): string {
     const scenarios = listScenarios();
     if (hint && scenarios.some((s) => s.id === hint)) return hint;
     const exact = scenarios.find((s) => s.service === service && s.signal === signal);
     const sameService = scenarios.find((s) => s.service === service);
     const hasData = scenarios.find((s) => worldServices(s.id).some((w) => w.name === service));
-    return (exact ?? sameService ?? hasData ?? scenarios[0])?.id ?? "bad-deploy";
+    return (exact ?? sameService ?? hasData)?.id ?? NO_DATA_WORLD;
 }

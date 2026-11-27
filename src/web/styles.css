@@ -1701,6 +1701,30 @@ code,
     animation: pulse 1.4s ease-in-out infinite;
 }
 
+.notice-banner {
+    margin-bottom: 14px;
+    padding: 10px 14px;
+    border: 1px solid var(--warning);
+    border-radius: var(--radius);
+    background: var(--warning-soft);
+    color: var(--text);
+}
+
+.notice-banner strong {
+    font-weight: 600;
+}
+
+.chart-loading {
+    height: 220px;
+}
+
+.pill.fetched {
+    height: 16px;
+    margin-right: 6px;
+    padding: 0 6px;
+    font-size: 10.5px;
+}
+
 .error-banner {
     margin-bottom: 14px;
     padding: 10px 14px;

@@ -1,4 +1,4 @@
-import { ExternalLink, Info, ShieldAlert, ThumbsDown, ThumbsUp } from "lucide-react";
+import { ExternalLink, History, Info, ShieldAlert, ThumbsDown, ThumbsUp } from "lucide-react";
 import { useState } from "react";
 import type { Evidence, Hypothesis, Incident, RootCauseKind } from "../../shared/types";
 import { api } from "../api";
@@ -31,7 +31,7 @@ export function Hypotheses({
                     <span className="pill accent pulse">Preliminary</span>
                 ) : null}
             </div>
-            {findings?.source === "heuristic" ? (
+            {findings?.source === "heuristic" && !findings.noTelemetry ? (
                 <div className="mode-note">
                     <Info size={14} style={{ flex: "none", marginTop: 2 }} />
                     <span>
@@ -256,6 +256,36 @@ export function RuledOut({
                         <strong style={{ fontWeight: 500 }}>{r.label}</strong>
                     )}
                     <p>{r.reason}</p>
+                </div>
+            ))}
+        </div>
+    );
+}
+
+export function PastIncidents({ incident }: { incident: Incident }) {
+    const items = incident.findings?.similarIncidents ?? [];
+    if (items.length === 0) return null;
+    return (
+        <div className="card">
+            <div className="card-head">
+                <History size={14} className="muted" />
+                <span className="card-title">Similar past incidents</span>
+                <span className="card-sub">context, not evidence</span>
+            </div>
+            {items.map((p) => (
+                <div className="ruled" key={p.id}>
+                    <strong style={{ fontWeight: 500 }}>
+                        {p.id} · {p.title}
+                    </strong>
+                    <p>
+                        {new Date(p.occurredAt).toLocaleDateString("en-US", {
+                            month: "short",
+                            day: "numeric",
+                        })}{" "}
+                        · {p.match}
+                    </p>
+                    <p>{p.rootCause}</p>
+                    <p>Fixed by: {p.resolution}</p>
                 </div>
             ))}
         </div>

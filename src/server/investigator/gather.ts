@@ -10,6 +10,7 @@ import type {
     LogClusterEvidence,
     MetricEvidence,
     OnsetResult,
+    PastIncident,
     PullRequest,
     PullRequestEvidence,
     ScoreFactor,
@@ -44,7 +45,11 @@ const LOOKBACK_MIN: Record<Alert["signal"], number> = {
 };
 
 export interface Gathered {
+    /** "none" when no source knows the alerting service, so nothing could be checked. */
+    telemetry: "ok" | "none";
     window: NonNullable<Incident["window"]>;
+    lookback: TimeRange;
+    logRange: TimeRange & { split: number };
     onsetAt: number;
     onsetDetected: boolean;
     tauMin: number;
@@ -55,9 +60,13 @@ export interface Gathered {
     loadInduced: Map<string, number>;
     codeowners: Map<string, CodeownersRule[]>;
     healthyDependencies: string[];
+    implicated: Implicated;
+    /** Service names and generic words left out of code-overlap matching. */
+    stopTokens: Set<string>;
+    similarIncidents: PastIncident[];
 }
 
-interface MetricScan {
+export interface MetricScan {
     key: string;
     label: string;
     unit: string;
@@ -133,6 +142,61 @@ export async function gather(alert: Alert, sources: Sources, tracer: Tracer): Pr
         lookbackLabel,
     };
     tracer.emitWindow(window);
+
+    const base = {
+        window,
+        lookback,
+        logRange: { ...logRange, split: logSplit },
+        onsetAt,
+        onsetDetected,
+        tauMin,
+        alertMetricId: metricEvidenceId(alert.metric),
+    };
+
+    const anySeries =
+        alertSeriesFound ||
+        (service !== undefined &&
+            (
+                await sources.observability.getSeries(
+                    service.metrics.map((m) => m.key),
+                    lookback,
+                )
+            ).length > 0);
+    if (!anySeries) {
+        const reason = `No source has data for ${alert.service}`;
+        for (const id of [
+            "metrics",
+            "deploys",
+            "logs",
+            "code",
+            "dependencies",
+            "history",
+        ] as const) {
+            tracer.skip(id, reason);
+        }
+        const evidence = await tracer.run("score", { tool: "scoring.rank_evidence" }, () => ({
+            result: [alertMetricEvidence(alert, onset, false, firedAt)],
+            summary: "Nothing to score",
+        }));
+        tracer.skip("owners", reason);
+        return {
+            ...base,
+            telemetry: "none",
+            evidence,
+            serviceContext: {
+                alertService: alert.service,
+                dependsOn: [],
+                callers: [],
+                anomalousDependencies: new Set(),
+            },
+            loadInduced: new Map(),
+            codeowners: new Map(),
+            healthyDependencies: [],
+            implicated: { files: [], tokens: new Set() },
+            stopTokens: new Set(),
+            similarIncidents: [],
+        };
+    }
 
     const scanKeys = [
         ...(service?.metrics ?? []).map((m) => m.key).filter((k) => k !== alert.metric),
@@ -234,6 +298,25 @@ export async function gather(alert: Alert, sources: Sources, tracer: Tracer): Pr
             serviceNameTokens,
         ),
     };
+
+    const historyRun = tracer.run(
+        "history",
+        { tool: "incidents.search", input: `${alert.service}, ${alert.signal}` },
+        async () => {
+            const found = await sources.history.search({
+                service: alert.service,
+                signal: alert.signal,
+                terms: [...implicated.tokens, ...dependsOn],
+            });
+            return {
+                result: found,
+                summary: found.length
+                    ? `${plural(found.length, "similar past incident")}`
+                    : "No similar past incidents",
+                detail: found.map((p) => `${p.id} ${p.title} (${p.match})`),
+            };
+        },
+    );
 
     const extraPrs = await tracer.run(
         "code",
@@ -363,16 +446,16 @@ export async function gather(alert: Alert, sources: Sources, tracer: Tracer): Pr
     });
 
     return {
-        window,
-        onsetAt,
-        onsetDetected,
-        tauMin,
+        ...base,
+        telemetry: "ok",
         evidence,
-        alertMetricId: metricEvidenceId(alert.metric),
         serviceContext,
         loadInduced,
         codeowners,
         healthyDependencies: healthy,
+        implicated,
+        stopTokens: serviceNameTokens,
+        similarIncidents: await historyRun,
     };
 }
 
@@ -504,7 +587,7 @@ function assessDependencies(input: {
     return { dependencyEvidence, loadInduced: loadInducedMap, anomalous, healthy };
 }
 
-function scoreDeploy(
+export function scoreDeploy(
     deploy: Deploy,
     prs: PullRequest[],
     onsetAt: number,
@@ -592,30 +675,30 @@ function scoreLoosePr(
 function clusterEvidence(clusters: LogCluster[]): LogClusterEvidence[] {
     const notable = clusters.filter(isNotable);
     const rest = clusters.filter((c) => !isNotable(c) && c.level !== "info").slice(0, 3);
-    return [...notable.slice(0, 8), ...rest].map((cluster) => {
-        const novelty = cluster.isNew
-            ? 1
-            : Math.min(1, Math.log2(Math.max(cluster.spikeRatio, 1)) / 4);
-        const levelWeight = cluster.level === "error" ? 1 : cluster.level === "warn" ? 0.7 : 0.3;
-        const factors: ScoreFactor[] = [
-            {
-                name: "novelty",
-                value: round(novelty),
-                note: cluster.isNew
-                    ? `New: ${cluster.after} lines since the split, none before`
-                    : `${cluster.spikeRatio}x the earlier rate (${cluster.before} before, ${cluster.after} after)`,
-            },
-            { name: "magnitude", value: levelWeight, note: `${cluster.level} level` },
-        ];
-        return {
-            id: clusterId(cluster.service, cluster.level, cluster.template),
-            kind: "log_cluster" as const,
-            title: cluster.template,
-            service: cluster.service,
-            at: cluster.firstSeen,
-            score: round(0.6 * novelty + 0.4 * levelWeight),
-            factors,
-            cluster,
-        };
-    });
+    return [...notable.slice(0, 8), ...rest].map(logClusterEvidence);
+}
+
+export function logClusterEvidence(cluster: LogCluster): LogClusterEvidence {
+    const novelty = cluster.isNew ? 1 : Math.min(1, Math.log2(Math.max(cluster.spikeRatio, 1)) / 4);
+    const levelWeight = cluster.level === "error" ? 1 : cluster.level === "warn" ? 0.7 : 0.3;
+    const factors: ScoreFactor[] = [
+        {
+            name: "novelty",
+            value: round(novelty),
+            note: cluster.isNew
+                ? `New: ${cluster.after} lines since the split, none before`
+                : `${cluster.spikeRatio}x the earlier rate (${cluster.before} before, ${cluster.after} after)`,
+        },
+        { name: "magnitude", value: levelWeight, note: `${cluster.level} level` },
+    ];
+    return {
+        id: clusterId(cluster.service, cluster.level, cluster.template),
+        kind: "log_cluster" as const,
+        title: cluster.template,
+        service: cluster.service,
+        at: cluster.firstSeen,
+        score: round(0.6 * novelty + 0.4 * levelWeight),
+        factors,
+        cluster,
+    };
 }

@@ -101,6 +101,50 @@ describe("verifyHypotheses", () => {
         expect(h?.verification.notes.join(" ")).toContain("after the onset");
     });
 
+    it("caps any cause when the alerting metric shows no onset", () => {
+        const [h] = verifyHypotheses([draft({ evidenceIds: ["deploy:d-1", metric.id] })], {
+            evidence,
+            onsetAt,
+            onsetDetected: false,
+        });
+        expect(h?.verification.status).toBe("weak");
+        expect(h?.confidence).toBeLessThanOrEqual(0.3);
+    });
+
+    it("accepts a flag change seen only in logs as a config change", () => {
+        const log = {
+            id: "log:svc:abc",
+            kind: "log_cluster" as const,
+            title: "flag x",
+            service: "svc",
+            at: new Date(onsetAt - 60_000).toISOString(),
+            score: 0.7,
+            factors: [],
+            cluster: {
+                template: "flag reporting.stock_backfill enabled by <id>",
+                service: "svc",
+                level: "info" as const,
+                total: 2,
+                before: 0,
+                after: 2,
+                firstSeen: new Date(onsetAt - 60_000).toISOString(),
+                lastSeen: new Date(onsetAt).toISOString(),
+                isNew: true,
+                spikeRatio: 1,
+                samples: [],
+                frames: [],
+                histogram: [],
+                window: { start: "", end: "", split: "" },
+            },
+        };
+        const [h] = verifyHypotheses([draft({ kind: "config_change", evidenceIds: [log.id] })], {
+            evidence: [...evidence, log],
+            onsetAt,
+            flagKeys: ["reporting.stock_backfill"],
+        });
+        expect(h?.verification.status).toBe("verified");
+    });
+
     it("keeps stable ids so actions can refer to hypotheses after re-ranking", () => {
         const result = verifyHypotheses(
             [

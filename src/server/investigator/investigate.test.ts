@@ -74,6 +74,7 @@ function fakeModel(draft: Draft, status = 200): LlmConfig {
         client: new Anthropic({ apiKey: "test", fetch, maxRetries: 0 }),
         model: "claude-opus-5-5",
         effort: "medium",
+        maxToolCalls: 0,
     };
 }
 
@@ -89,12 +90,27 @@ async function run(worldId: string, llm?: LlmConfig) {
     return { world, events, result };
 }
 
+/** Scenarios whose cause is outside the first evidence pack, so only the agent loop finds it. */
+const NEEDS_FOLLOW_UP = new Set(["db-contention"]);
+
 describe("investigate in heuristic mode", () => {
-    it.each(scenarioIds())("names the ground-truth cause for %s", async (id) => {
-        const { world, result } = await run(id);
-        const top = result.final.findings.hypotheses[0];
-        expect(top?.kind).toBe(world.truth.kind);
-        expect(result.final.citations.valid).toBe(result.final.citations.total);
+    it.each(scenarioIds().filter((id) => !NEEDS_FOLLOW_UP.has(id)))(
+        "names the ground-truth cause for %s",
+        async (id) => {
+            const { world, result } = await run(id);
+            const top = result.final.findings.hypotheses[0];
+            expect(top?.kind).toBe(world.truth.kind);
+            expect(result.final.citations.valid).toBe(result.final.citations.total);
+        },
+    );
+
+    it("cannot see a cause outside the first evidence pack", async () => {
+        const { result, events } = await run("db-contention");
+        const evidence = events.flatMap((e) => (e.type === "evidence" ? e.evidence : []));
+        expect(evidence.some((e) => e.service === "reporting-etl")).toBe(false);
+        expect(
+            result.final.findings.hypotheses[0]?.evidenceIds.some((id) => id.includes("reporting")),
+        ).toBe(false);
     });
 
     it("never suggests a rollback when the cause is a dependency", async () => {

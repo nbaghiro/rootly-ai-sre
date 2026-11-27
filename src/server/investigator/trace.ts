@@ -1,6 +1,12 @@
-import type { Incident, InvestigationEvent, StepId, TraceStep } from "../../shared/types";
+import type {
+    CoreStepId,
+    Incident,
+    InvestigationEvent,
+    StepId,
+    TraceStep,
+} from "../../shared/types";
 
-export const STEP_LABELS: Record<StepId, string> = {
+export const STEP_LABELS: Record<CoreStepId, string> = {
     normalize: "Normalize alert",
     window: "Find onset",
     metrics: "Scan related metrics",
@@ -8,6 +14,7 @@ export const STEP_LABELS: Record<StepId, string> = {
     logs: "Cluster logs",
     code: "Match stack traces to PRs",
     dependencies: "Check dependencies",
+    history: "Search past incidents",
     owners: "Resolve code owners",
     score: "Score evidence",
     reason: "Form hypotheses",
@@ -16,7 +23,7 @@ export const STEP_LABELS: Record<StepId, string> = {
 };
 
 export function initialSteps(): TraceStep[] {
-    return (Object.keys(STEP_LABELS) as StepId[]).map((id) => ({
+    return (Object.keys(STEP_LABELS) as CoreStepId[]).map((id) => ({
         id,
         label: STEP_LABELS[id],
         status: "pending",
@@ -42,7 +49,7 @@ export class Tracer {
         meta: { tool?: string; input?: string; label?: string },
         fn: () => Promise<StepOutcome<T>> | StepOutcome<T>,
     ): Promise<T> {
-        const label = meta.label ?? STEP_LABELS[id];
+        const label = meta.label ?? (id in STEP_LABELS ? STEP_LABELS[id as CoreStepId] : id);
         const startedAt = new Date();
         const base = { id, label, tool: meta.tool, input: meta.input };
         this.update({ ...base, status: "running", startedAt: startedAt.toISOString() });
@@ -73,7 +80,7 @@ export class Tracer {
         this.emit({ type: "window", window });
     }
 
-    skip(id: StepId, summary: string): void {
+    skip(id: CoreStepId, summary: string): void {
         this.update({ id, label: STEP_LABELS[id], status: "skipped", summary });
     }
 }

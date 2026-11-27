@@ -1,15 +1,22 @@
 import { Keyboard, Moon, Plus, RotateCw, Sun, X } from "lucide-react";
-import { useCallback, useEffect, useMemo, useState } from "react";
+import { lazy, Suspense, useCallback, useEffect, useMemo, useState } from "react";
 import type { Incident, IncidentListItem } from "../shared/types";
 import { api } from "./api";
 import { Kbd, ModePill, SeverityPill, StatusPill, StepIcon } from "./components/common";
 import { CreateAlert } from "./components/CreateAlert";
-import { EvidenceDrawer, EvidenceList } from "./components/Evidence";
-import { Actions, Hypotheses, Owners, RuledOut } from "./components/Findings";
-import { MetricChart } from "./components/MetricChart";
+import { EvidenceList } from "./components/Evidence";
+import { Actions, Hypotheses, Owners, PastIncidents, RuledOut } from "./components/Findings";
 import { Trace } from "./components/Trace";
 import { duration, pct, timeAgo } from "./format";
 import { useIncident } from "./useIncident";
+
+// Recharts is most of the bundle, so the chart and the drawer that reuses it load on demand.
+const MetricChart = lazy(() =>
+    import("./components/MetricChart").then((m) => ({ default: m.MetricChart })),
+);
+const EvidenceDrawer = lazy(() =>
+    import("./components/EvidenceDrawer").then((m) => ({ default: m.EvidenceDrawer })),
+);
 
 function idFromPath(): string | undefined {
     return /^\/incidents\/([\w-]+)/.exec(window.location.pathname)?.[1];
@@ -337,14 +344,18 @@ function IncidentView({
 
     const metricOptions = useMemo(() => {
         const keys = [alert.metric];
-        for (const e of incident.evidence) {
+        // Metrics the top hypothesis cites come first, so fetched ones are not cut off.
+        const ranked = [...incident.evidence].sort(
+            (a, b) => Number(citedIds.has(b.id)) - Number(citedIds.has(a.id)),
+        );
+        for (const e of ranked) {
             if (e.kind === "metric" && !keys.includes(e.metric)) keys.push(e.metric);
             if (e.kind === "dependency") {
                 for (const m of e.metrics) if (!keys.includes(m.key)) keys.push(m.key);
             }
         }
         return keys.slice(0, 7);
-    }, [alert.metric, incident.evidence]);
+    }, [alert.metric, incident.evidence, citedIds]);
 
     const runningStep = incident.steps.find((s) => s.status === "running");
     const reasoningTail = incident.reasoning?.slice(-420);
@@ -395,6 +406,14 @@ function IncidentView({
             incident.modeReason.startsWith("Model call failed") ? (
                 <div className="error-banner">{incident.modeReason}</div>
             ) : null}
+            {findings?.noTelemetry ? (
+                <div className="notice-banner">
+                    <strong>No telemetry for {alert.service}.</strong> {findings.noTelemetry}{" "}
+                    Nothing was borrowed from other services, so there are no hypotheses or actions.
+                    Check the service label on the alert, or connect the source that monitors this
+                    service.
+                </div>
+            ) : null}
 
             <div className="progress" aria-label="Investigation progress">
                 {incident.steps.map((step) => (
@@ -420,9 +439,11 @@ function IncidentView({
                             : runningStep
                               ? `${runningStep.label}…`
                               : "Starting…"
-                        : incident.status === "inconclusive"
-                          ? "No clear cause"
-                          : "Most likely cause"}
+                        : findings?.noTelemetry
+                          ? "No telemetry for this service"
+                          : incident.status === "inconclusive"
+                            ? "No clear cause"
+                            : "Most likely cause"}
                 </div>
                 <div className="summary-headline">
                     {findings?.headline ?? (
@@ -444,51 +465,55 @@ function IncidentView({
                 ) : null}
             </section>
 
-            <section className="card chart-card">
-                <div className="card-head">
-                    <span className="card-title">Signal</span>
-                    <div className="tabs" role="tablist" aria-label="Time range">
-                        <button
-                            role="tab"
-                            className="tab"
-                            aria-selected={range === "focus"}
-                            onClick={() => setRange("focus")}
-                        >
-                            Around onset
-                        </button>
-                        <button
-                            role="tab"
-                            className="tab"
-                            aria-selected={range === "full"}
-                            onClick={() => setRange("full")}
-                        >
-                            Full {incident.window?.lookbackLabel ?? "lookback"}
-                        </button>
-                    </div>
-                    <span className="spacer" />
-                    <div className="metric-tabs" role="tablist">
-                        {metricOptions.map((key) => (
+            {findings?.noTelemetry ? null : (
+                <section className="card chart-card">
+                    <div className="card-head">
+                        <span className="card-title">Signal</span>
+                        <div className="tabs" role="tablist" aria-label="Time range">
                             <button
-                                key={key}
                                 role="tab"
-                                className="metric-tab"
-                                aria-selected={metric === key}
-                                onClick={() => setMetric(key)}
-                                title={key}
+                                className="tab"
+                                aria-selected={range === "focus"}
+                                onClick={() => setRange("focus")}
                             >
-                                {metricLabel(key, alert.service)}
+                                Around onset
                             </button>
-                        ))}
+                            <button
+                                role="tab"
+                                className="tab"
+                                aria-selected={range === "full"}
+                                onClick={() => setRange("full")}
+                            >
+                                Full {incident.window?.lookbackLabel ?? "lookback"}
+                            </button>
+                        </div>
+                        <span className="spacer" />
+                        <div className="metric-tabs" role="tablist">
+                            {metricOptions.map((key) => (
+                                <button
+                                    key={key}
+                                    role="tab"
+                                    className="metric-tab"
+                                    aria-selected={metric === key}
+                                    onClick={() => setMetric(key)}
+                                    title={key}
+                                >
+                                    {metricLabel(key, alert.service)}
+                                </button>
+                            ))}
+                        </div>
                     </div>
-                </div>
-                <MetricChart
-                    incident={incident}
-                    metric={metric}
-                    hotDeployIds={hotDeployIds}
-                    onOpenEvidence={setOpenEvidence}
-                    range={range}
-                />
-            </section>
+                    <Suspense fallback={<div className="chart-loading" />}>
+                        <MetricChart
+                            incident={incident}
+                            metric={metric}
+                            hotDeployIds={hotDeployIds}
+                            onOpenEvidence={setOpenEvidence}
+                            range={range}
+                        />
+                    </Suspense>
+                </section>
+            )}
 
             <div className="findings">
                 <Hypotheses incident={incident} onOpenEvidence={setOpenEvidence} />
@@ -496,6 +521,7 @@ function IncidentView({
                     <Actions incident={incident} />
                     <Owners incident={incident} />
                     <RuledOut incident={incident} onOpenEvidence={setOpenEvidence} />
+                    <PastIncidents incident={incident} />
                 </div>
             </div>
 
@@ -503,12 +529,14 @@ function IncidentView({
             <Trace incident={incident} open={traceOpen} onToggle={onToggleTrace} />
 
             {openEvidence ? (
-                <EvidenceDrawer
-                    incident={incident}
-                    evidenceId={openEvidence}
-                    onClose={() => setOpenEvidence(undefined)}
-                    onOpen={setOpenEvidence}
-                />
+                <Suspense fallback={null}>
+                    <EvidenceDrawer
+                        incident={incident}
+                        evidenceId={openEvidence}
+                        onClose={() => setOpenEvidence(undefined)}
+                        onOpen={setOpenEvidence}
+                    />
+                </Suspense>
             ) : null}
         </div>
     );

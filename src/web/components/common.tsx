@@ -47,8 +47,9 @@ export function StatusPill({ status }: { status: IncidentStatus }) {
 export function ModePill({
     incident,
 }: {
-    incident: Pick<Incident, "mode" | "modeReason" | "llm">;
+    incident: Pick<Incident, "mode" | "modeReason" | "llm" | "findings">;
 }) {
+    if (incident.findings?.noTelemetry) return null;
     if (incident.mode === "llm") {
         return (
             <span className="pill outline" title={incident.modeReason}>

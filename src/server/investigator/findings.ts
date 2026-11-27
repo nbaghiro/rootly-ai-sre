@@ -35,6 +35,8 @@ export function finalize(input: {
     const hypotheses = verifyHypotheses(draft.hypotheses, {
         evidence: gathered.evidence,
         onsetAt: gathered.onsetAt,
+        onsetDetected: gathered.onsetDetected,
+        flagKeys: catalog.flags().map((f) => f.key),
     });
     const notes = hypotheses.flatMap((h) =>
         h.verification.notes.map((n) => `${h.id} "${h.title.slice(0, 50)}": ${n}`),
@@ -104,6 +106,7 @@ export function finalize(input: {
             actions,
             owners: resolveOwners(alert, hypotheses[0], gathered, catalog),
             ruledOut,
+            similarIncidents: gathered.similarIncidents,
         },
         notes,
         citations: {
@@ -149,6 +152,12 @@ function resolveOwners(
         for (const handle of new Set(paths.flatMap((p) => ownersFor(rules, p)))) {
             add(handle, `Owns ${paths[0]}`);
         }
+    }
+    for (const e of cited) {
+        if (e.service === alert.service || e.kind === "pull_request") continue;
+        const def = catalog.service(e.service);
+        const team = teams.find((t) => t.name.toLowerCase() === def?.team);
+        if (team) add(team.handle, `Owns ${e.service}, cited in the top hypothesis`);
     }
     const service = catalog.service(alert.service);
     if (service) {

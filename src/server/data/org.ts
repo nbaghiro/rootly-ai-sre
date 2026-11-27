@@ -1,4 +1,4 @@
-import type { MetricSeries } from "../../shared/types";
+import type { MetricSeries, SignalKind } from "../../shared/types";
 import { buildSeries, type SeriesSpec } from "./generate";
 import type { Clock, CodeownersRule, FeatureFlag, MetricDef, ServiceDef, Team } from "./world";
 
@@ -33,6 +33,7 @@ const BASELINES: Record<string, Baseline> = {
         cpu: 12,
         memory_rss: 300,
     },
+    "reporting-etl": { http_5xx_rate: 0.0, latency_p99: 1400, rps: 3, cpu: 14, memory_rss: 820 },
 };
 
 function standardMetrics(service: string, memoryLimit = 2048): MetricDef[] {
@@ -154,6 +155,13 @@ export const SERVICES: ServiceDef[] = [
         tier: 3,
         dependsOn: ["mailrelay"],
     }),
+    service({
+        name: "reporting-etl",
+        repo: "halyard/reporting",
+        team: "data",
+        tier: 3,
+        dependsOn: ["inventory-db"],
+    }),
 ];
 
 export const EXTERNAL_DEPENDENCIES: Record<string, { name: string; statusPage: string }> = {
@@ -194,6 +202,12 @@ export const TEAMS: Team[] = [
         members: ["@oadeyemi", "@hlarsen", "@bwu"],
     },
     { name: "Growth", handle: "@halyard/growth", onCall: "@cfontaine", members: ["@cfontaine"] },
+    {
+        name: "Data",
+        handle: "@halyard/data",
+        onCall: "@rmensah",
+        members: ["@rmensah", "@ivolkov"],
+    },
 ];
 
 export function teamOf(service: string): Team | undefined {
@@ -224,6 +238,10 @@ export const CODEOWNERS: Record<string, CodeownersRule[]> = {
     "halyard/pricing": [{ pattern: "*", owners: ["@halyard/checkout"] }],
     "halyard/notifications": [{ pattern: "*", owners: ["@halyard/growth"] }],
     "halyard/edge": [{ pattern: "*", owners: ["@halyard/platform"] }],
+    "halyard/reporting": [
+        { pattern: "*", owners: ["@halyard/data"] },
+        { pattern: "src/jobs/", owners: ["@ivolkov", "@halyard/data"] },
+    ],
     "halyard/flags": [
         { pattern: "*", owners: ["@halyard/platform"] },
         { pattern: "flags/search/", owners: ["@halyard/discovery"] },
@@ -247,6 +265,80 @@ export const FLAGS: FeatureFlag[] = [
         key: "checkout.express_pay",
         service: "checkout-api",
         description: "Show the express pay button",
+    },
+    {
+        key: "reporting.stock_backfill",
+        service: "reporting-etl",
+        description: "Run the stock_movements history backfill",
+    },
+];
+
+export interface PastIncidentRecord {
+    id: string;
+    title: string;
+    service: string;
+    signal: SignalKind;
+    occurredAt: string;
+    rootCause: string;
+    resolution: string;
+    /** Distinctive words from the incident's log patterns, matched against new ones. */
+    terms: string[];
+}
+
+/** A small, fixed incident history. A real one would come from Rootly's incident records. */
+export const PAST_INCIDENTS: PastIncidentRecord[] = [
+    {
+        id: "INC-2291",
+        title: "checkout-api 5xx after cart refactor",
+        service: "checkout-api",
+        signal: "errors",
+        occurredAt: "2026-09-14T16:20:00Z",
+        rootCause:
+            "A cart refactor read a field that older carts did not have and threw a TypeError.",
+        resolution: "Rolled back the deploy, then shipped the fix with a test for legacy carts.",
+        terms: ["typeerror", "cart", "promo"],
+    },
+    {
+        id: "INC-2307",
+        title: "Paybridge latency spike during their maintenance",
+        service: "payments-svc",
+        signal: "errors",
+        occurredAt: "2026-10-02T03:10:00Z",
+        rootCause: "Paybridge ran unannounced maintenance and returned 503s for 25 minutes.",
+        resolution: "Enabled payments.psp_failover until Paybridge recovered.",
+        terms: ["paybridge", "503", "timeout"],
+    },
+    {
+        id: "INC-2340",
+        title: "search-api slow after rerank experiment",
+        service: "search-api",
+        signal: "latency",
+        occurredAt: "2026-10-21T18:45:00Z",
+        rootCause: "An experiment sent every query through the embeddings reranker.",
+        resolution:
+            "Turned the experiment flag back down and added a capacity check to the rollout.",
+        terms: ["rerank", "embeddings"],
+    },
+    {
+        id: "INC-2352",
+        title: "inventory-svc pods OOMKilled",
+        service: "inventory-svc",
+        signal: "saturation",
+        occurredAt: "2026-08-07T11:05:00Z",
+        rootCause: "A report endpoint loaded whole tables into memory.",
+        resolution: "Raised the memory limit for the night, then paginated the query.",
+        terms: ["oomkilled", "heap", "memory"],
+    },
+    {
+        id: "INC-2368",
+        title: "checkout-api slow during inventory-db vacuum",
+        service: "checkout-api",
+        signal: "latency",
+        occurredAt: "2026-11-03T09:30:00Z",
+        rootCause:
+            "A manual VACUUM FULL on inventory-db locked stock tables during business hours.",
+        resolution: "Cancelled the vacuum and moved database maintenance to the weekend window.",
+        terms: ["inventory", "reservation", "pool", "stock"],
     },
 ];
 

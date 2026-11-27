@@ -1,8 +1,14 @@
 import { between, hex, pick, type LogSpec } from "./generate";
-import { CODEOWNERS, FLAGS, SERVICES, TEAMS } from "./org";
+import { CODEOWNERS, FLAGS, PAST_INCIDENTS, SERVICES, TEAMS } from "./org";
 
 export function catalogue() {
-    return { services: SERVICES, teams: TEAMS, codeowners: CODEOWNERS, flags: FLAGS };
+    return {
+        services: SERVICES,
+        teams: TEAMS,
+        codeowners: CODEOWNERS,
+        flags: FLAGS,
+        pastIncidents: PAST_INCIDENTS,
+    };
 }
 
 const ROUTES: Record<string, string[]> = {
@@ -15,6 +21,7 @@ const ROUTES: Record<string, string[]> = {
     "inventory-svc": ["GET /internal/stock", "POST /internal/reservations"],
     "pricing-svc": ["POST /internal/quote", "POST /internal/promo/quote"],
     "notifications-worker": ["job send_email", "job send_push"],
+    "reporting-etl": ["job daily_sales_rollup", "job stock_snapshot"],
 };
 
 const SKUS = ["SKU-10442", "SKU-20871", "SKU-31007", "SKU-48812", "SKU-55120", "SKU-60231"];

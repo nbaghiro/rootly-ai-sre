@@ -50,11 +50,27 @@ export function Trace({
                             </div>
                             <div>
                                 <div className="k">Input tokens</div>
-                                <div className="v">{usage.inputTokens.toLocaleString()}</div>
+                                <div
+                                    className="v"
+                                    title={`${usage.cacheReadTokens.toLocaleString()} read from the prompt cache`}
+                                >
+                                    {(
+                                        usage.inputTokens +
+                                        usage.cacheReadTokens +
+                                        usage.cacheWriteTokens
+                                    ).toLocaleString()}
+                                </div>
                             </div>
                             <div>
                                 <div className="k">Output tokens</div>
                                 <div className="v">{usage.outputTokens.toLocaleString()}</div>
+                            </div>
+                            <div>
+                                <div className="k">Tool calls</div>
+                                <div className="v">
+                                    {usage.toolCalls} in {usage.turns}{" "}
+                                    {usage.turns === 1 ? "turn" : "turns"}
+                                </div>
                             </div>
                             <div>
                                 <div className="k">Cost</div>

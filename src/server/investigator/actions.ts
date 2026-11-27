@@ -6,7 +6,7 @@ import type { FeatureFlag } from "../data/world";
 const NEEDS_TARGET: Partial<Record<ActionKind, Evidence["kind"][]>> = {
     rollback_deploy: ["deploy"],
     revert_pr: ["pull_request"],
-    flip_flag: ["deploy", "pull_request"],
+    flip_flag: ["deploy", "pull_request", "log_cluster"],
     check_dependency: ["dependency"],
 };
 
@@ -58,6 +58,18 @@ export function renderCommand(
             };
         }
         case "flip_flag": {
+            if (target?.kind === "log_cluster") {
+                const text = [
+                    target.cluster.template,
+                    ...target.cluster.samples.map((l) => l.message),
+                ].join("\n");
+                const flag = ctx.flags.find((f) => text.includes(f.key));
+                if (!flag) return { ok: false, reason: "no feature flag named in the cited logs" };
+                return {
+                    ok: true,
+                    command: `halyard flags set ${flag.key} --segment everyone --rollout 0`,
+                };
+            }
             const prs = ctx.evidence.filter(
                 (e): e is Extract<Evidence, { kind: "pull_request" }> =>
                     e.kind === "pull_request" &&
@@ -67,10 +79,11 @@ export function renderCommand(
             const patch = prs.flatMap((p) => p.pr.files.map((f) => f.patch)).join("\n");
             const flag = ctx.flags.find((f) => patch.includes(f.key));
             if (!flag) return { ok: false, reason: "no feature flag found in the cited change" };
-            const previous = /^-\s+rollout:\s*(\d+)/m.exec(patch)?.[1];
+            // A change that adds the flag without a rollout line means it was off before.
+            const previous = /^-\s+rollout:\s*(\d+)/m.exec(patch)?.[1] ?? "0";
             return {
                 ok: true,
-                command: `halyard flags set ${flag.key} --segment everyone --rollout ${previous ?? "<previous>"}`,
+                command: `halyard flags set ${flag.key} --segment everyone --rollout ${previous}`,
             };
         }
         case "enable_failover": {
